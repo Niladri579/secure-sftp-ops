@@ -1,0 +1,63 @@
+name: SFTP - Enable User
+
+on:
+  workflow_dispatch:
+    inputs:
+      cloud_provider:
+        description: "Cloud provider"
+        required: true
+        type: choice
+        options: [azure, aws]
+      environment_name:
+        description: "Target environment (must already be provisioned)"
+        required: true
+        type: string
+      username:
+        description: "SFTP username to create/enable"
+        required: true
+        type: string
+      user_ssh_pubkey:
+        description: "User's public SSH key"
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  enable-user:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        if: inputs.cloud_provider == 'azure'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: AWS credentials (OIDC)
+        if: inputs.cloud_provider == 'aws'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - name: Resolve host IP for environment
+        id: host
+        run: |
+          echo "Resolving target host for ${{ inputs.environment_name }} on ${{ inputs.cloud_provider }}"
+          # In practice: pull from Terraform remote state output or a cloud tag lookup.
+          # Left as an integration point — see terraform/environments/<cloud>/outputs.tf
+
+      - name: Run provision_user.sh over SSH
+        run: |
+          chmod +x scripts/provision_user.sh
+          ./scripts/provision_user.sh \
+            --username "${{ inputs.username }}" \
+            --pubkey "${{ inputs.user_ssh_pubkey }}" \
+            --cloud "${{ inputs.cloud_provider }}"

@@ -1,0 +1,57 @@
+name: SFTP - Offboard User
+
+on:
+  workflow_dispatch:
+    inputs:
+      cloud_provider:
+        description: "Cloud provider"
+        required: true
+        type: choice
+        options: [azure, aws]
+      environment_name:
+        description: "Target environment"
+        required: true
+        type: string
+      username:
+        description: "SFTP username to disable"
+        required: true
+        type: string
+      archive_home_dir:
+        description: "Archive the user's home directory before disabling?"
+        required: false
+        type: boolean
+        default: true
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  offboard-user:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        if: inputs.cloud_provider == 'azure'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: AWS credentials (OIDC)
+        if: inputs.cloud_provider == 'aws'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - name: Run offboard_user.sh over SSH
+        run: |
+          chmod +x scripts/offboard_user.sh
+          ./scripts/offboard_user.sh \
+            --username "${{ inputs.username }}" \
+            --cloud "${{ inputs.cloud_provider }}" \
+            --archive "${{ inputs.archive_home_dir }}"

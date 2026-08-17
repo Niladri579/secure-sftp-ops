@@ -1,0 +1,57 @@
+name: SFTP - Whitelist IP
+
+on:
+  workflow_dispatch:
+    inputs:
+      cloud_provider:
+        description: "Cloud provider"
+        required: true
+        type: choice
+        options: [azure, aws]
+      environment_name:
+        description: "Target environment"
+        required: true
+        type: string
+      ip_cidr:
+        description: "IP or CIDR to whitelist (e.g. 203.0.113.4/32)"
+        required: true
+        type: string
+      label:
+        description: "Label/reason for this entry (e.g. client office IP)"
+        required: true
+        type: string
+
+permissions:
+  id-token: write
+  contents: read
+
+jobs:
+  whitelist-ip:
+    runs-on: ubuntu-latest
+    environment: ${{ inputs.environment_name }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Azure login (OIDC)
+        if: inputs.cloud_provider == 'azure'
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: AWS credentials (OIDC)
+        if: inputs.cloud_provider == 'aws'
+        uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_ROLE_ARN }}
+          aws-region: ${{ vars.AWS_REGION || 'ap-south-1' }}
+
+      - name: Update allow-list
+        run: |
+          chmod +x scripts/manage_whitelist.sh
+          ./scripts/manage_whitelist.sh \
+            --action add \
+            --cidr "${{ inputs.ip_cidr }}" \
+            --label "${{ inputs.label }}" \
+            --cloud "${{ inputs.cloud_provider }}"
